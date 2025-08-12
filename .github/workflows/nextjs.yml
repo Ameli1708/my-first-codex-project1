@@ -1,0 +1,244 @@
+import React, { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+
+// If you use shadcn/ui, feel free to swap these with your design system components.
+// I keep base elements with Tailwind so the file works standalone.
+
+type Status = "awaiting" | "paid" | "submitted";
+
+interface Row {
+  id: number;
+  name: string;
+  filial: string;
+  stage: string;
+  status: Status;
+  responsible: string;
+  dueDate: string; // YYYY-MM-DD
+  ownership: "Unitel" | "NTI";
+  launchDateMCT?: string | null; // Дата запуска по письму в МЦТ
+  permissionDate?: string | null; // Дата получения разрешительных документов
+}
+
+// --- Demo dataset (move to API later) ---
+const initialData: Row[] = [
+  {
+    id: 4532,
+    name: "BS - RO24 Coverage",
+    filial: "Ташкент",
+    stage: "МЧС / СЭС",
+    status: "awaiting",
+    responsible: "Анвар Юнусов",
+    dueDate: "2025-07-25",
+    ownership: "Unitel",
+    launchDateMCT: "2025-07-10",
+    permissionDate: null,
+  },
+  {
+    id: 4533,
+    name: "BS - LO22",
+    filial: "Самарканд",
+    stage: "РнаС",
+    status: "paid",
+    responsible: "Алишер Камилов",
+    dueDate: "2025-07-21",
+    ownership: "NTI",
+    launchDateMCT: "2025-06-30",
+    permissionDate: "2025-07-19",
+  },
+];
+
+// Simple toast implementation (no external deps)
+function useToast() {
+  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
+  const show = (message: string) => {
+    const id = Date.now();
+    setToast({ id, message });
+    setTimeout(() => setToast((t) => (t && t.id === id ? null : t)), 2200);
+  };
+  const node = (
+    <div className={`pointer-events-none fixed bottom-4 right-4 z-50 transition ${toast ? "opacity-100" : "opacity-0"}`}>
+      {toast && (
+        <div className="pointer-events-auto rounded-xl bg-slate-900/90 px-4 py-2 text-white shadow-xl">
+          {toast.message}
+        </div>
+      )}
+    </div>
+  );
+  return { show, node };
+}
+
+function StatusBadge({ status }: { status: Status }) {
+  const map: Record<Status, string> = {
+    awaiting: "bg-amber-100 text-amber-800",
+    paid: "bg-emerald-100 text-emerald-700",
+    submitted: "bg-blue-100 text-blue-700",
+  };
+  const label: Record<Status, string> = {
+    awaiting: "Ожидает",
+    paid: "Оплачено",
+    submitted: "Подано",
+  };
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${map[status]}`}>
+      <span className={`h-2 w-2 rounded-full ${status === "awaiting" ? "bg-amber-500" : status === "paid" ? "bg-emerald-500" : "bg-blue-500"}`} />
+      {label[status]}
+    </span>
+  );
+}
+
+export default function LegalizationSmallList() {
+  const router = useRouter();
+  const [rows, setRows] = useState<Row[]>(initialData);
+
+  // Filters
+  const [ownership, setOwnership] = useState<"ALL" | "Unitel" | "NTI">("ALL");
+  const [permFilter, setPermFilter] = useState<"ALL" | "HAS" | "NONE">("ALL");
+  const [query, setQuery] = useState("");
+
+  const { show, node: toastNode } = useToast();
+
+  const filtered = useMemo(() => {
+    return rows.filter((r) => {
+      if (ownership !== "ALL" && r.ownership !== ownership) return false;
+      const hasPerm = !!r.permissionDate || r.status !== "awaiting"; // простая эвристика
+      if (permFilter === "HAS" && !hasPerm) return false;
+      if (permFilter === "NONE" && hasPerm) return false;
+      if (query && !(`${r.name}`.toLowerCase().includes(query) || `${r.id}`.includes(query))) return false;
+      return true;
+    });
+  }, [rows, ownership, permFilter, query]);
+
+  const onPay = (id: number) => {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, status: "paid" } : r)));
+    show("Оплата проведена — статус: Оплачено");
+  };
+
+  const onSubmit = (id: number) => {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, status: "submitted" } : r)));
+    show("Заявка подана — статус: Подано");
+  };
+
+  const onDownload = (id: number) => {
+    show(`Разрешение для ID ${id} скачано`);
+  };
+
+  return (
+    <div className="p-6">
+      {/* Header */}
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Легализация объектов связи</h1>
+        <button className="rounded-lg bg-blue-600 px-4 py-2 text-white shadow hover:bg-blue-700">Создать позицию</button>
+      </div>
+
+      {/* Filters */}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="relative">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value.toLowerCase())}
+            placeholder="Поиск по названию или ID..."
+            className="w-80 rounded-lg border border-slate-200 bg-white px-3 py-2 outline-none ring-blue-200 focus:ring"
+          />
+        </div>
+        <select
+          value={ownership}
+          onChange={(e) => setOwnership(e.target.value as any)}
+          className="rounded-lg border border-slate-200 bg-white px-3 py-2"
+        >
+          <option value="ALL">Все принадлежности</option>
+          <option value="Unitel">Unitel</option>
+          <option value="NTI">NTI</option>
+        </select>
+        <select
+          value={permFilter}
+          onChange={(e) => setPermFilter(e.target.value as any)}
+          className="rounded-lg border border-slate-200 bg-white px-3 py-2"
+        >
+          <option value="ALL">Наличие разрешений — Все</option>
+          <option value="HAS">Только с разрешениями</option>
+          <option value="NONE">Только без разрешений</option>
+        </select>
+      </div>
+
+      {/* Table */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-50 text-slate-500">
+            <tr>
+              <th className="px-4 py-3 font-medium">Объект</th>
+              <th className="px-4 py-3 font-medium">ID</th>
+              <th className="px-4 py-3 font-medium">Филиал</th>
+              <th className="px-4 py-3 font-medium">Этап</th>
+              <th className="px-4 py-3 font-medium">Статус</th>
+              <th className="px-4 py-3 font-medium">Ответственный</th>
+              <th className="px-4 py-3 font-medium">Срок</th>
+              <th className="px-4 py-3 font-medium">Принадлежность</th>
+              <th className="px-4 py-3 font-medium">Дата запуска МЦТ</th>
+              <th className="px-4 py-3 font-medium">Дата получения разрешений</th>
+              <th className="px-4 py-3 font-medium text-right">Действия</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((r) => (
+              <tr
+                key={r.id}
+                onClick={() => router.push(`/legalization/object/${r.id}`)}
+                className="cursor-pointer border-t hover:bg-slate-50"
+              >
+                <td className="px-4 py-3">{r.name}</td>
+                <td className="px-4 py-3">{r.id}</td>
+                <td className="px-4 py-3">{r.filial}</td>
+                <td className="px-4 py-3">{r.stage}</td>
+                <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
+                <td className="px-4 py-3">{r.responsible}</td>
+                <td className="px-4 py-3">{formatDate(r.dueDate)}</td>
+                <td className="px-4 py-3">{r.ownership}</td>
+                <td className="px-4 py-3">{r.launchDateMCT ? formatDate(r.launchDateMCT) : "—"}</td>
+                <td className="px-4 py-3">{r.permissionDate ? formatDate(r.permissionDate) : "—"}</td>
+                <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                  {r.status === "awaiting" && (
+                    <div className="flex justify-end gap-2">
+                      <button
+                        onClick={() => onPay(r.id)}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                      >
+                        Оплатить
+                      </button>
+                      <button
+                        onClick={() => onSubmit(r.id)}
+                        className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                      >
+                        Подать заявку
+                      </button>
+                    </div>
+                  )}
+                  {r.status !== "awaiting" && (
+                    <div className="flex justify-end">
+                      <button
+                        onClick={() => onDownload(r.id)}
+                        className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                      >
+                        Скачать разрешение
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {toastNode}
+    </div>
+  );
+}
+
+function formatDate(iso: string) {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString("ru-RU");
+  } catch {
+    return iso;
+  }
+}
